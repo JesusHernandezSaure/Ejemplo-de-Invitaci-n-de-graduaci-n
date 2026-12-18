@@ -36,10 +36,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isBootstrappedAdmin() || (
-        isEmailVerified() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isBootstrappedAdmin();
     }
 
     function isValidRelationship(rel) {

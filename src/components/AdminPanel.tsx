@@ -3,7 +3,6 @@ import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebas
 import {
   collection,
   doc,
-  getDoc,
   limit,
   onSnapshot,
   orderBy,
@@ -87,23 +86,10 @@ export function AdminPanel({
         return;
       }
 
-      try {
-        const isBootstrapped =
-          currentUser.emailVerified &&
-          currentUser.email === ADMIN_BOOTSTRAP_EMAIL;
-        if (isBootstrapped) {
-          setIsAuthorizedAdmin(true);
-        } else {
-          const adminDoc = await getDoc(doc(db, 'admins', currentUser.uid));
-          setIsAuthorizedAdmin(
-            Boolean(currentUser.emailVerified && adminDoc.exists()),
-          );
-        }
-      } catch {
-        setIsAuthorizedAdmin(false);
-      } finally {
-        setAuthReady(true);
-      }
+      const isBootstrapped =
+        Boolean(currentUser.emailVerified && currentUser.email === ADMIN_BOOTSTRAP_EMAIL);
+      setIsAuthorizedAdmin(isBootstrapped);
+      setAuthReady(true);
     });
     return unsubscribe;
   }, []);

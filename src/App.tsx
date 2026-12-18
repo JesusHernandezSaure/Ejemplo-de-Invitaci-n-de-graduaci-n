@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Calendar, Clock, ExternalLink, MapPin, Shield } from 'lucide-react';
+import { Calendar, Clock, ExternalLink, MapPin } from 'lucide-react';
 import HERO_IMG from './assets/images/hero_graduation_ceremony_1797605081728.jpg';
 import PORTRAIT_IMG from './assets/images/ceremony_portrait_graduate_1797605080819.jpg';
 import GALA_IMG from './assets/images/gala_graduates_celebration_1797605082846.jpg';
@@ -110,6 +110,12 @@ export default function App() {
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#A8A294]">
             <a
+              href="#inicio"
+              className="hover:text-[#F7F4EC] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            >
+              Inicio
+            </a>
+            <a
               href="#programa"
               className="hover:text-[#F7F4EC] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
@@ -127,13 +133,6 @@ export default function App() {
             >
               Registro
             </a>
-            <button
-              type="button"
-              onClick={openAdmin}
-              className="hover:text-[#F5D06B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Administración
-            </button>
           </nav>
 
           <div className="flex items-center shrink-0">
@@ -354,10 +353,9 @@ export default function App() {
           <button
             type="button"
             onClick={openAdmin}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-white/15 text-[#F7F4EC] hover:border-[#D4AF37]/50 transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center px-2 py-2 text-[11px] text-[#A8A294]/35 hover:text-[#A8A294]/80 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Shield className="w-4 h-4 text-[#D4AF37]" />
-            <span>Panel de Administración</span>
+            Acceso organizador
           </button>
         </div>
       </footer>
