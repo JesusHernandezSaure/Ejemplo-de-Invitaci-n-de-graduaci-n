@@ -1,0 +1,175 @@
+{
+  "entities": {
+    "Guest": {
+      "title": "Guest",
+      "description": "Full graduation RSVP record with private contact details and entrance check-in status.",
+      "type": "object",
+      "properties": {
+        "ticketId": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "High-entropy unique identifier for the invitation pass."
+        },
+        "ticketCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Short human-readable pass code shown on the QR ticket."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full name of the confirmed guest."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Contact email address of the guest."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Phone or WhatsApp number of the guest."
+        },
+        "guestsCount": {
+          "type": "integer",
+          "description": "Total number of attendees covered by this pass (1 to 4)."
+        },
+        "relationship": {
+          "type": "string",
+          "enum": ["Familiar", "Amistad", "Docente", "Invitado Especial"],
+          "maxLength": 32,
+          "description": "Relationship category to the graduating class."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Dietary restrictions or congratulatory note."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "checked_in", "cancelled"],
+          "maxLength": 20,
+          "description": "Current entrance status."
+        },
+        "checkedInAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when entrance check-in occurred, or null."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of RSVP submission."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "ticketId",
+        "ticketCode",
+        "fullName",
+        "email",
+        "phone",
+        "guestsCount",
+        "relationship",
+        "notes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GuestPass": {
+      "title": "GuestPass",
+      "description": "Non-PII public ticket projection used to display the digital QR pass by high-entropy ticketId.",
+      "type": "object",
+      "properties": {
+        "ticketId": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "guestsCount": {
+          "type": "integer"
+        },
+        "relationship": {
+          "type": "string",
+          "enum": ["Familiar", "Amistad", "Docente", "Invitado Especial"],
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "checked_in", "cancelled"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ticketId",
+        "ticketCode",
+        "displayName",
+        "guestsCount",
+        "relationship",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized event organizer who can view the guest list and perform QR entrance check-in.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "addedAt"]
+    }
+  },
+  "firestore": {
+    "/guests/{ticketId}": {
+      "schema": { "$ref": "#/entities/Guest" },
+      "description": "Private guest RSVP records with contact PII, readable and manageable strictly by admins."
+    },
+    "/passes/{ticketId}": {
+      "schema": { "$ref": "#/entities/GuestPass" },
+      "description": "Non-PII QR pass projections atomically paired with /guests/{ticketId}; get-only by high-entropy ticketId, list/write by admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Registry of additional event administrator UIDs."
+    }
+  }
+}

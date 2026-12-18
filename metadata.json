@@ -1,0 +1,6 @@
+{
+  "name": "Generación 2026 · Ceremonia de Graduación",
+  "description": "Invitación oficial de graduación universitaria con cuenta regresiva, ubicación, registro de invitados, pase QR y panel de administración.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

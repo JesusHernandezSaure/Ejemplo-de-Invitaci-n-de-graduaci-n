@@ -1,0 +1,168 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 16 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAdminId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'saurej@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isEmailVerified() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidRelationship(rel) {
+      return rel in ['Familiar', 'Amistad', 'Docente', 'Invitado Especial'];
+    }
+
+    function isValidStatus(status) {
+      return status in ['confirmed', 'checked_in', 'cancelled'];
+    }
+
+    function isValidGuest(data, ticketId) {
+      return data.keys().hasAll([
+          'ticketId', 'ticketCode', 'fullName', 'email', 'phone',
+          'guestsCount', 'relationship', 'notes', 'status',
+          'checkedInAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ticketId', 'ticketCode', 'fullName', 'email', 'phone',
+          'guestsCount', 'relationship', 'notes', 'status',
+          'checkedInAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ticketId == ticketId &&
+        isValidId(data.ticketId) &&
+        data.ticketCode is string && data.ticketCode.size() >= 6 && data.ticketCode.size() <= 24 && data.ticketCode.matches('^[A-Z0-9\\-]+$') &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() <= 150 &&
+        data.phone is string && data.phone.size() <= 30 &&
+        data.guestsCount is int && data.guestsCount >= 1 && data.guestsCount <= 4 &&
+        data.relationship is string && data.relationship.size() <= 32 && isValidRelationship(data.relationship) &&
+        data.notes is string && data.notes.size() <= 300 &&
+        data.status is string && data.status.size() <= 20 && isValidStatus(data.status) &&
+        (data.checkedInAt == null || data.checkedInAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGuestPass(data, ticketId) {
+      return data.keys().hasAll([
+          'ticketId', 'ticketCode', 'displayName', 'guestsCount',
+          'relationship', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ticketId', 'ticketCode', 'displayName', 'guestsCount',
+          'relationship', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ticketId == ticketId &&
+        isValidId(data.ticketId) &&
+        data.ticketCode is string && data.ticketCode.size() >= 6 && data.ticketCode.size() <= 24 && data.ticketCode.matches('^[A-Z0-9\\-]+$') &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.guestsCount is int && data.guestsCount >= 1 && data.guestsCount <= 4 &&
+        data.relationship is string && data.relationship.size() <= 32 && isValidRelationship(data.relationship) &&
+        data.status is string && data.status.size() <= 20 && isValidStatus(data.status) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'addedAt']) &&
+        data.keys().hasOnly(['email', 'addedAt']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.addedAt is timestamp;
+    }
+
+    match /guests/{ticketId} {
+      allow get: if isValidId(ticketId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(ticketId) &&
+        isValidGuest(incoming(), ticketId) &&
+        incoming().status == 'confirmed' &&
+        incoming().checkedInAt == null &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/passes/$(ticketId));
+
+      allow update: if isValidId(ticketId) &&
+        isAdmin() &&
+        isValidGuest(incoming(), ticketId) &&
+        incoming().ticketId == existing().ticketId &&
+        incoming().ticketCode == existing().ticketCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'checkedInAt', 'updatedAt'])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'guestsCount', 'relationship', 'notes', 'status', 'checkedInAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    match /passes/{ticketId} {
+      allow get: if isValidId(ticketId);
+      allow list: if isAdmin();
+
+      allow create: if isValidId(ticketId) &&
+        isValidGuestPass(incoming(), ticketId) &&
+        incoming().status == 'confirmed' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/guests/$(ticketId));
+
+      allow update: if isValidId(ticketId) &&
+        isAdmin() &&
+        isValidGuestPass(incoming(), ticketId) &&
+        incoming().ticketId == existing().ticketId &&
+        incoming().ticketCode == existing().ticketCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'guestsCount', 'relationship', 'status', 'updatedAt']);
+
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidAdminId(adminId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidAdminId(adminId) && isAdmin() && isValidAdminUser(incoming()) && incoming().addedAt == request.time;
+      allow update: if isValidAdminId(adminId) && isAdmin() && isValidAdminUser(incoming()) && incoming().addedAt == existing().addedAt && incoming().diff(existing()).affectedKeys().hasOnly(['email']);
+      allow delete: if isValidAdminId(adminId) && isAdmin();
+    }
+  }
+}
