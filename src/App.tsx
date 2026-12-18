@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Calendar, Clock, ExternalLink, MapPin } from 'lucide-react';
-import HERO_IMG from './assets/images/hero_graduation_ceremony_1797605081728.jpg';
-import PORTRAIT_IMG from './assets/images/ceremony_portrait_graduate_1797605080819.jpg';
-import GALA_IMG from './assets/images/gala_graduates_celebration_1797605082846.jpg';
+import HERO_IMG from './assets/images/hero_graduates_cdmx_1797608916869.jpg';
+import PORTRAIT_IMG from './assets/images/portrait_graduate_cdmx_1797608916469.jpg';
+import GALA_IMG from './assets/images/gala_graduates_cdmx_1797608917826.jpg';
 import VENUE_IMG from './assets/images/venue_gala_auditorium_1797605082697.jpg';
 import { AdminPanel } from './components/AdminPanel';
 import { CountdownTimer } from './components/CountdownTimer';
