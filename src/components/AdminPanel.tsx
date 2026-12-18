@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import jsQR from 'jsqr';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
@@ -15,6 +16,7 @@ import {
   Camera,
   CheckCircle2,
   Download,
+  ImageUp,
   LogOut,
   RotateCcw,
   Search,
@@ -45,6 +47,18 @@ interface BarcodeDetectorLike {
   detect: (source: HTMLVideoElement) => Promise<Array<{ rawValue?: string }>>;
 }
 
+function extractTicketFromQr(raw: string): string {
+  const trimmed = raw.trim();
+  try {
+    const parsed = new URL(trimmed);
+    const checkinParam = parsed.searchParams.get('checkin');
+    if (checkinParam) return checkinParam.trim();
+  } catch {
+    // Raw ticket code or ID
+  }
+  return trimmed;
+}
+
 export function AdminPanel({
   initialCheckInTicketId,
   onClearCheckInParam,
@@ -69,8 +83,10 @@ export function AdminPanel({
   // Camera QR Scanner state
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerError, setScannerError] = useState<string | null>(null);
+  const [manualQrCode, setManualQrCode] = useState('');
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setActiveCheckInId(initialCheckInTicketId);
@@ -132,6 +148,8 @@ export function AdminPanel({
       streamRef.current = null;
     }
     setScannerOpen(false);
+    setScannerError(null);
+    setManualQrCode('');
   };
 
   useEffect(() => {
@@ -139,70 +157,131 @@ export function AdminPanel({
 
     let cancelled = false;
     let rafId = 0;
+    let lastScanTime = 0;
+    const scanCanvas = document.createElement('canvas');
+    const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
 
     (async () => {
       setScannerError(null);
+
+      if (!window.isSecureContext) {
+        setScannerError(
+          'La cámara requiere conexión segura (HTTPS). Usa el botón de foto/imagen o ingresa el código manualmente.',
+        );
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setScannerError(
+          'Este navegador no permite abrir la cámara en vivo aquí. Puedes tomar una foto del QR o escribir el código GRAD26-...',
+        );
+        return;
+      }
+
+      let stream: MediaStream | null = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+      } catch {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false,
+          });
+        } catch (err) {
+          const errName = err instanceof DOMException ? err.name : '';
+          if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+            setScannerError(
+              'Permiso de cámara bloqueado. Habilita el permiso en tu navegador, sube una foto del QR o escribe el código.',
+            );
+          } else {
+            setScannerError(
+              'No se pudo iniciar la cámara en este dispositivo/navegador. Puedes subir una foto del QR o escribir el código.',
+            );
+          }
+          return;
+        }
+      }
+
+      if (cancelled || !stream) {
+        stream?.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        videoRef.current.setAttribute('playsinline', 'true');
+        videoRef.current.muted = true;
+        try {
+          await videoRef.current.play();
+        } catch {
+          // Some browsers autoplay once metadata arrives
+        }
+      }
+
       const DetectorCtor = (
         window as unknown as {
           BarcodeDetector?: new (opts: { formats: string[] }) => BarcodeDetectorLike;
         }
       ).BarcodeDetector;
+      const detector = DetectorCtor ? new DetectorCtor({ formats: ['qr_code'] }) : null;
 
-      if (!DetectorCtor) {
-        setScannerError(
-          'Tu navegador no soporta escaneo QR integrado. Puedes escanear con la cámara nativa del teléfono o buscar por código GRAD26-...',
-        );
-        return;
-      }
+      const tick = async (timestamp: number) => {
+        if (cancelled) return;
+        const video = videoRef.current;
 
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-        }
+        if (video && video.readyState >= 2 && timestamp - lastScanTime >= 140) {
+          lastScanTime = timestamp;
+          let decodedRaw: string | null = null;
 
-        const detector = new DetectorCtor({ formats: ['qr_code'] });
-
-        const tick = async () => {
-          if (cancelled || !videoRef.current) return;
-          try {
-            if (videoRef.current.readyState >= 2) {
-              const codes = await detector.detect(videoRef.current);
+          if (detector) {
+            try {
+              const codes = await detector.detect(video);
               if (codes.length > 0 && codes[0].rawValue) {
-                const raw = codes[0].rawValue;
-                let extractedId = raw.trim();
-                try {
-                  const parsed = new URL(raw);
-                  const checkinParam = parsed.searchParams.get('checkin');
-                  if (checkinParam) extractedId = checkinParam;
-                } catch {
-                  // Raw code value used as-is
-                }
-                setActiveCheckInId(extractedId);
-                stopScanner();
-                return;
+                decodedRaw = codes[0].rawValue;
               }
+            } catch {
+              // Fall back to jsQR below
             }
-          } catch {
-            // Continue scanning frames
           }
-          rafId = window.requestAnimationFrame(tick);
-        };
+
+          if (!decodedRaw && scanCtx && video.videoWidth > 0 && video.videoHeight > 0) {
+            const maxDim = 640;
+            const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+            const w = Math.max(1, Math.floor(video.videoWidth * scale));
+            const h = Math.max(1, Math.floor(video.videoHeight * scale));
+            if (scanCanvas.width !== w || scanCanvas.height !== h) {
+              scanCanvas.width = w;
+              scanCanvas.height = h;
+            }
+            scanCtx.drawImage(video, 0, 0, w, h);
+            const imgData = scanCtx.getImageData(0, 0, w, h);
+            const qrResult = jsQR(imgData.data, w, h, {
+              inversionAttempts: 'attemptBoth',
+            });
+            if (qrResult?.data) {
+              decodedRaw = qrResult.data;
+            }
+          }
+
+          if (decodedRaw) {
+            setActiveCheckInId(extractTicketFromQr(decodedRaw));
+            stopScanner();
+            return;
+          }
+        }
 
         rafId = window.requestAnimationFrame(tick);
-      } catch {
-        setScannerError(
-          'No se pudo acceder a la cámara. Verifica los permisos del navegador o busca al invitado por código.',
-        );
-      }
+      };
+
+      rafId = window.requestAnimationFrame(tick);
     })();
 
     return () => {
@@ -214,6 +293,51 @@ export function AdminPanel({
       }
     };
   }, [scannerOpen]);
+
+  const handleQrImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const maxDim = 1024;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        canvas.width = Math.max(1, Math.floor(img.width * scale));
+        canvas.height = Math.max(1, Math.floor(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const decoded = jsQR(imageData.data, canvas.width, canvas.height, {
+          inversionAttempts: 'attemptBoth',
+        });
+        if (decoded?.data) {
+          setActiveCheckInId(extractTicketFromQr(decoded.data));
+          stopScanner();
+        } else {
+          setScannerError(
+            'No se detectó un código QR válido en la imagen. Intenta acercar más el código o ingresarlo manualmente.',
+          );
+        }
+      };
+      if (typeof reader.result === 'string') {
+        img.src = reader.result;
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleManualQrSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = extractTicketFromQr(manualQrCode);
+    if (!cleaned) return;
+    setActiveCheckInId(cleaned);
+    stopScanner();
+  };
 
   const handleSignIn = async () => {
     setAuthError(null);
@@ -939,6 +1063,7 @@ export function AdminPanel({
               <div className="relative overflow-hidden rounded-xl bg-black aspect-square border border-[#D4AF37]/30">
                 <video
                   ref={videoRef}
+                  autoPlay
                   playsInline
                   muted
                   className="w-full h-full object-cover"
@@ -947,12 +1072,46 @@ export function AdminPanel({
               </div>
             )}
 
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleQrImageUpload}
+              className="hidden"
+            />
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/35 text-sm font-medium text-[#F5D06B] hover:bg-[#D4AF37]/10 transition-colors cursor-pointer"
+            >
+              <ImageUp className="w-4 h-4" />
+              <span>Tomar foto o subir imagen QR</span>
+            </button>
+
+            <form onSubmit={handleManualQrSubmit} className="flex gap-2">
+              <input
+                type="text"
+                value={manualQrCode}
+                onChange={(e) => setManualQrCode(e.target.value)}
+                placeholder="Código manual (ej. GRAD26-AB12CD)"
+                className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0A0A0C] border border-white/15 text-xs text-[#F7F4EC] placeholder:text-[#A8A294]/60 focus:outline-none focus:border-[#D4AF37]"
+              />
+              <button
+                type="submit"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0C] text-xs font-semibold hover:bg-[#F5D06B] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Buscar
+              </button>
+            </form>
+
             <button
               type="button"
               onClick={stopScanner}
               className="w-full min-h-[44px] rounded-xl border border-white/15 text-sm text-[#F7F4EC] hover:bg-white/5 cursor-pointer"
             >
-              Cerrar cámara
+              Cerrar
             </button>
           </div>
         </div>
